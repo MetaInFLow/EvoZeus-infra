@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 def test_scanner_and_runner_scripts_work_together(tmp_path):
@@ -87,6 +90,9 @@ def test_sqlite_visualizer_script_writes_html(tmp_path):
 
 
 def test_graphqlite_visualizer_script_writes_html(tmp_path):
+    if importlib.util.find_spec("graphqlite") is None:
+        pytest.skip("graphqlite optional dependency is not installed")
+
     scan = subprocess.run(
         [
             sys.executable,
@@ -221,8 +227,10 @@ def test_codex_official_visualization_script_writes_final_html(tmp_path):
             "--workspace",
             str(tmp_path / "workspace"),
             "--official-repo-root",
-            str(Path("../evozeus-session-signal-skill").resolve()),
+            str(Path("../EvoZeus-session-signal-skill").resolve()),
             "--force",
+            "--project-min-sessions",
+            "1",
         ],
         capture_output=True,
         text=True,
@@ -232,8 +240,16 @@ def test_codex_official_visualization_script_writes_final_html(tmp_path):
 
     assert run.returncode == 0, run.stderr
     assert "sessions=1" in run.stdout
-    assert "factors=7" in run.stdout
+    assert f"factors={_expected_official_factor_count()}" in run.stdout
     assert "errors=0" in run.stdout
     html_path = Path(run.stdout.split("html=", 1)[1].splitlines()[0])
     assert html_path.exists()
     assert "Global Canvas" in html_path.read_text(encoding="utf-8")
+    project_html_path = Path(run.stdout.split("project_insights_html=", 1)[1].splitlines()[0])
+    assert project_html_path.exists()
+    assert "把真实会话变成可复用的工作方法" in project_html_path.read_text(encoding="utf-8")
+
+
+def _expected_official_factor_count() -> int:
+    official_root = Path("../EvoZeus-session-signal-skill").resolve()
+    return len(list((official_root / "factors").glob("*/FACTOR.xml")))

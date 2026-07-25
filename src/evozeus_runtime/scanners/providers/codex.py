@@ -30,13 +30,31 @@ SESSION_INDEX_NAME = "session_index.jsonl"
 CODEX_SESSION_ROOT_NAMES = {"sessions", "archived_sessions"}
 SECRET_RE = re.compile(r"(?i)\b(api[_-]?key|token|secret|password)\b\s*[:=]\s*\S+")
 REQUEST_MARKER_RE = re.compile(r"##\s*My request for Codex:\s*", re.I)
+DROP_BLOCK_PATTERNS = (
+    re.compile(r"<image\b.*?</image>", re.S | re.I),
+    re.compile(r"<environment_context>.*?</environment_context>", re.S | re.I),
+    re.compile(r"<INSTRUCTIONS>.*?</INSTRUCTIONS>", re.S | re.I),
+    re.compile(r"<subagent_notification>.*?</subagent_notification>", re.S | re.I),
+)
 CONTEXT_MARKERS = (
     "# agents.md instructions",
     "<environment_context>",
     "<instructions>",
+    "<skill>",
+    "<skills_instructions>",
     "<goal_context>",
     "<turn_aborted>",
     "continue working toward the active thread goal",
+)
+AUTOMATION_PATTERN = re.compile(r"^\s*Automation:|Automation ID:", re.I)
+SUBAGENT_EVENT_PATTERN = re.compile(r"<subagent_notification>|subagent_notification", re.I)
+DELEGATED_TASK_PATTERN = re.compile(
+    r"(^|\n)\s*你是[^。\n]{0,80}(agent|worker|研究员|审查|实施计划|任务)"
+    r"|你不孤立在代码库里"
+    r"|请只读检查仓库"
+    r"|只读检查\s*/Users/"
+    r"|本轮\s*SKILL\s*架构调研的子任务研究员",
+    re.I,
 )
 
 
@@ -79,7 +97,7 @@ class CodexScanner(SessionScanner):
             if message_id is None:
                 continue
             message_index += 1
-            message_metadata = _message_ref_metadata_from_record(record)
+            message_metadata = _message_ref_metadata_from_record(record, ref.metadata)
             if not _should_index_message_ref(message_metadata):
                 continue
             message_refs.append(
@@ -115,7 +133,7 @@ class CodexScanner(SessionScanner):
         session_id = ref.session_id
         source_fingerprint = str(ref.metadata.get("source_fingerprint") or _source_fingerprint(ref.source_path))
         event_index = 0
-        previous_event: SessionEvent | None = None
+        pending_event: SessionEvent | None = None
         for index, record in _iter_jsonl_records(ref.source_path):
             embedded_session_id = _session_id_from_record(record)
             if embedded_session_id is not None:
@@ -134,12 +152,18 @@ class CodexScanner(SessionScanner):
                     raw_line_index=index,
                     event_index=event_index,
                     session_id=session_id,
+                    session_metadata=ref.metadata,
                 )
-                if previous_event is not None and _is_mirrored_message_event(previous_event, event):
+                if pending_event is not None and _is_mirrored_message_event(pending_event, event):
                     event_index -= 1
+                    yield _mark_mirrored_user_event(pending_event, event)
+                    pending_event = None
                     continue
-                previous_event = event
-                yield event
+                if pending_event is not None:
+                    yield _mark_unmirrored_user_event(pending_event, ref.metadata)
+                pending_event = event
+        if pending_event is not None:
+            yield _mark_unmirrored_user_event(pending_event, ref.metadata)
 
     def load(self, ref: SessionRef) -> SessionEnvelope:
         events = list(self.iter_events(ref))
@@ -158,6 +182,12 @@ class CodexScanner(SessionScanner):
                 "session_group_key": str(ref.metadata.get("session_group_key") or ""),
                 "session_group_label": str(ref.metadata.get("session_group_label") or ""),
                 "session_updated_at": str(ref.metadata.get("session_updated_at") or ""),
+                "session_thread_source": str(ref.metadata.get("session_thread_source") or ""),
+                "session_source_kind": str(ref.metadata.get("session_source_kind") or ""),
+                "subagent_parent_thread_id": str(ref.metadata.get("subagent_parent_thread_id") or ""),
+                "subagent_agent_nickname": str(ref.metadata.get("subagent_agent_nickname") or ""),
+                "subagent_agent_role": str(ref.metadata.get("subagent_agent_role") or ""),
+                "subagent_depth": str(ref.metadata.get("subagent_depth") or ""),
                 "malformed_jsonl_line_count": str(_malformed_jsonl_line_count(ref.source_path)),
             },
         )
@@ -282,7 +312,7 @@ def _message_id_from_record(message_index: int, raw_line_index: int, record: dic
     return str(record.get("event_id") or record.get("id") or f"event_{raw_line_index:04d}")
 
 
-def _message_ref_metadata_from_record(record: dict[str, Any]) -> dict[str, str]:
+def _message_ref_metadata_from_record(record: dict[str, Any], session_metadata: dict[str, str] | None = None) -> dict[str, str]:
     wrapper_type = str(record.get("type") or "flat")
     payload = record.get("payload")
     if isinstance(payload, dict):
@@ -297,7 +327,7 @@ def _message_ref_metadata_from_record(record: dict[str, Any]) -> dict[str, str]:
         }
         event = _event_from_payload(0, record)
         if event is not None:
-            metadata.update(_channel_metadata(event))
+            metadata.update(_channel_metadata(event, session_metadata))
         return metadata
     role = str(record.get("role") or record.get("type") or "unknown")
     metadata = {
@@ -306,7 +336,7 @@ def _message_ref_metadata_from_record(record: dict[str, Any]) -> dict[str, str]:
         "record_type": "flat",
         "payload_type": role,
     }
-    metadata.update(_channel_metadata(_event_from_flat_payload(0, record)))
+    metadata.update(_channel_metadata(_event_from_flat_payload(0, record), session_metadata))
     return metadata
 
 
@@ -366,7 +396,7 @@ def _event_msg_role(event_type: str, payload: dict[str, Any]) -> str:
 
 def _tool_result_payload(payload: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    for key in ("arguments", "input", "output", "status", "call_id"):
+    for key in ("name", "arguments", "input", "output", "status", "call_id"):
         if key in payload:
             result[key] = payload[key]
     return result
@@ -445,15 +475,17 @@ def _with_locator(
     raw_line_index: int,
     event_index: int,
     session_id: str,
+    session_metadata: dict[str, str] | None = None,
 ) -> SessionEvent:
     metadata = dict(event.metadata)
     content_hash = _content_hash(event.content)
-    channel_metadata = _channel_metadata(event)
+    channel_metadata = _channel_metadata(event, session_metadata)
     metadata.update(
         {
             "provider": "codex",
             "scanner_id": SCANNER_ID,
             "scanner_version": SCANNER_VERSION,
+            **_event_session_lineage_metadata(session_metadata),
             **channel_metadata,
             "source_ref": str(source_path),
             "source_fingerprint": source_fingerprint,
@@ -478,17 +510,19 @@ def _with_locator(
     return event.model_copy(update={"metadata": metadata})
 
 
-def _channel_metadata(event: SessionEvent) -> dict[str, str]:
+def _channel_metadata(event: SessionEvent, session_metadata: dict[str, str] | None = None) -> dict[str, str]:
     raw_role = event.role
     content_kind = _content_kind(event)
     factor_channel = _factor_channel(event, content_kind)
     chat_role = _chat_role(event, factor_channel)
     factor_preview = _preview(_factor_text_for_preview(event, content_kind))
+    message_scope = _message_scope(event, content_kind, session_metadata)
     return {
         "raw_role": raw_role,
         "chat_role": chat_role,
         "content_kind": content_kind,
         "factor_channel": factor_channel,
+        "message_scope": message_scope,
         "factor_text_preview": factor_preview,
     }
 
@@ -555,8 +589,28 @@ def _chat_role(event: SessionEvent, factor_channel: str) -> str:
 
 def _factor_text_for_preview(event: SessionEvent, content_kind: str) -> str:
     if content_kind == "real_user_message":
-        return _extract_user_request(event.content)
+        return _message_body_for_dedupe(event.content)
     return event.content
+
+
+def _message_scope(event: SessionEvent, content_kind: str, session_metadata: dict[str, str] | None = None) -> str:
+    if event.role != "user":
+        return ""
+    text = event.content.strip()
+    if not text:
+        return "empty"
+    session_scope = _session_message_scope(session_metadata)
+    if session_scope:
+        return session_scope
+    if SUBAGENT_EVENT_PATTERN.search(text):
+        return "subagent_event"
+    if AUTOMATION_PATTERN.search(text):
+        return "automation"
+    if DELEGATED_TASK_PATTERN.search(text):
+        return "delegated_task"
+    if content_kind == "codex_context" or REQUEST_MARKER_RE.search(text):
+        return "context_wrapper"
+    return "direct_user"
 
 
 def _extract_user_request(content: str) -> str:
@@ -631,6 +685,61 @@ def _is_mirrored_message_event(previous: SessionEvent, current: SessionEvent) ->
     )
 
 
+def _mark_mirrored_user_event(primary: SessionEvent, mirror: SessionEvent) -> SessionEvent:
+    if primary.role != "user" or mirror.role != "user":
+        return primary
+    metadata = dict(primary.metadata)
+    metadata["codex_user_origin"] = "event_msg_mirror" if _is_event_user_message(mirror) else "response_item_mirror"
+    return primary.model_copy(update={"metadata": metadata})
+
+
+def _mark_unmirrored_user_event(event: SessionEvent, session_metadata: dict[str, str] | None) -> SessionEvent:
+    if event.role != "user":
+        return event
+    metadata = dict(event.metadata)
+    if _is_event_user_message(event):
+        metadata["codex_user_origin"] = "event_msg"
+        return event.model_copy(update={"metadata": metadata})
+    if not _is_response_user_message(event):
+        return event
+    if _is_new_user_thread(session_metadata):
+        metadata["codex_user_origin"] = "synthetic_context"
+        if metadata.get("factor_channel") == "user_input":
+            metadata.update(
+                {
+                    "content_kind": "codex_context",
+                    "factor_channel": "context",
+                    "chat_role": "context",
+                    "message_scope": "context_wrapper",
+                    "factor_text_preview": _preview(event.content),
+                }
+            )
+        return event.model_copy(update={"metadata": metadata})
+    return event
+
+
+def _is_event_user_message(event: SessionEvent) -> bool:
+    return (
+        event.role == "user"
+        and event.metadata.get("codex_record_type") == "event_msg"
+        and event.metadata.get("codex_event_type") in {"user_message", "user"}
+    )
+
+
+def _is_response_user_message(event: SessionEvent) -> bool:
+    return (
+        event.role == "user"
+        and event.metadata.get("codex_record_type") == "response_item"
+        and event.metadata.get("codex_event_type") == "message"
+    )
+
+
+def _is_new_user_thread(session_metadata: dict[str, str] | None) -> bool:
+    if not session_metadata:
+        return False
+    return str(session_metadata.get("session_thread_source") or "") == "user"
+
+
 def _locator_payload(event: SessionEvent) -> dict[str, Any]:
     locator = event.metadata.get("event_locator_json")
     if isinstance(locator, dict):
@@ -660,7 +769,13 @@ def _is_event_message_record(locator_payload: dict[str, Any]) -> bool:
 
 
 def _message_body_for_dedupe(content: str) -> str:
-    return content.strip()
+    body = _extract_user_request(content).replace("\\n", "\n")
+    for pattern in DROP_BLOCK_PATTERNS:
+        body = pattern.sub(" ", body)
+    body = " ".join(body.split())
+    if "data:image" in body.lower() or "image_url" in body.lower():
+        body = re.sub(r"data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=]+", "data:image", body)
+    return body.strip()
 
 
 def _source_metadata(path: Path) -> dict[str, str]:
@@ -706,7 +821,60 @@ def _codex_session_metadata(path: Path) -> dict[str, str]:
         "session_group_key": group_key,
         "session_group_label": _group_label(group_key),
         "session_updated_at": str(updated_at),
+        **_session_lineage_metadata(session_meta),
     }
+
+
+def _session_lineage_metadata(session_meta: dict[str, Any] | None) -> dict[str, str]:
+    payload = session_meta.get("payload") if isinstance(session_meta, dict) else None
+    if not isinstance(payload, dict):
+        payload = session_meta if isinstance(session_meta, dict) else {}
+    source = payload.get("source")
+    source_kind = ""
+    spawn: dict[str, Any] = {}
+    if isinstance(source, dict) and isinstance(source.get("subagent"), dict):
+        source_kind = "subagent"
+        subagent = source.get("subagent")
+        raw_spawn = subagent.get("thread_spawn") if isinstance(subagent, dict) else None
+        if isinstance(raw_spawn, dict):
+            spawn = raw_spawn
+    elif source:
+        source_kind = str(source)
+    parent_thread_id = str(payload.get("parent_thread_id") or payload.get("forked_from_id") or spawn.get("parent_thread_id") or "")
+    return {
+        "session_thread_source": str(payload.get("thread_source") or ("subagent" if source_kind == "subagent" else "")),
+        "session_source_kind": source_kind,
+        "subagent_parent_thread_id": parent_thread_id,
+        "subagent_agent_nickname": str(payload.get("agent_nickname") or spawn.get("agent_nickname") or ""),
+        "subagent_agent_role": str(payload.get("agent_role") or spawn.get("agent_role") or ""),
+        "subagent_depth": str(spawn.get("depth") or ""),
+    }
+
+
+def _event_session_lineage_metadata(session_metadata: dict[str, str] | None) -> dict[str, str]:
+    if not session_metadata:
+        return {}
+    keys = (
+        "session_thread_source",
+        "session_source_kind",
+        "subagent_parent_thread_id",
+        "subagent_agent_nickname",
+        "subagent_agent_role",
+        "subagent_depth",
+    )
+    return {key: str(session_metadata.get(key) or "") for key in keys if session_metadata.get(key)}
+
+
+def _session_message_scope(session_metadata: dict[str, str] | None) -> str:
+    if not session_metadata:
+        return ""
+    thread_source = str(session_metadata.get("session_thread_source") or "")
+    source_kind = str(session_metadata.get("session_source_kind") or "")
+    if thread_source == "automation":
+        return "automation"
+    if thread_source == "subagent" or source_kind == "subagent" or session_metadata.get("subagent_parent_thread_id"):
+        return "delegated_task"
+    return ""
 
 
 def _read_first_session_meta(path: Path) -> dict[str, Any] | None:

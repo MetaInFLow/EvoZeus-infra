@@ -38,9 +38,9 @@ Factor pack 和 scanner module 的生命周期仍按 repo 边界处理：
 
 ```text
 EvoZeus main registry pointer
-  -> evozeus-factor-lab review
+  -> EvoZeus-factor-lab review
   -> future official Factor release mechanism
   -> evozeus-runtime selective local execution
 ```
 
-`evozeus-session-signal-skill` 只承载 Session Signal SKILL 和 official review factor tools，不是 Factor pack release unit。
+`EvoZeus-session-signal-skill` 只承载 Session Signal SKILL 和 official review factor tools，不是 Factor pack release unit。

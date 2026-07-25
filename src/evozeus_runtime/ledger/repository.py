@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -83,6 +83,7 @@ class SessionEventRecord:
     source_ref: str
     source_line: int
     tags: list[SessionEventTag]
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -494,7 +495,13 @@ class LedgerRepository:
             session_id = str(row["session_id"])
             role = str(row["role"])
             factor_channel = _event_factor_channel(row)
-            if role == "user" and factor_channel == "user_input" and session_id not in first_user_by_session:
+            message_scope = _event_message_scope(row)
+            if (
+                role == "user"
+                and factor_channel == "user_input"
+                and message_scope in {"", "direct_user", "context_wrapper"}
+                and session_id not in first_user_by_session
+            ):
                 first_user_by_session[session_id] = row
             if role == "assistant" and factor_channel in {"assistant_result", ""}:
                 last_assistant_by_session[session_id] = row
@@ -551,6 +558,48 @@ class LedgerRepository:
             )
         return statuses
 
+    def list_pending_factor_ids(self, *, session_id: str, factor_ids: Iterable[str]) -> list[str]:
+        requested_factor_ids = list(factor_ids)
+        if not requested_factor_ids:
+            return []
+        placeholders = ",".join("?" for _ in requested_factor_ids)
+        with self._connect() as conn:
+            session_row = conn.execute(
+                """
+                SELECT COALESCE(sr.source_fingerprint, '') AS source_fingerprint
+                FROM sessions s
+                LEFT JOIN source_refs sr
+                  ON sr.provider = s.provider
+                 AND sr.source_ref = s.source_ref
+                WHERE s.session_id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+            index_rows = conn.execute(
+                f"""
+                SELECT factor_id, source_fingerprint
+                FROM factor_run_index
+                WHERE session_id = ?
+                  AND factor_id IN ({placeholders})
+                """,
+                [session_id, *requested_factor_ids],
+            ).fetchall()
+        current_source_fingerprint = str(session_row["source_fingerprint"] if session_row is not None else "")
+        indexed_by_factor = {str(row["factor_id"]): str(row["source_fingerprint"]) for row in index_rows}
+        pending: list[str] = []
+        for factor_id in requested_factor_ids:
+            indexed_source_fingerprint = indexed_by_factor.get(factor_id)
+            if indexed_source_fingerprint is None:
+                pending.append(factor_id)
+                continue
+            if (
+                current_source_fingerprint
+                and indexed_source_fingerprint
+                and indexed_source_fingerprint != current_source_fingerprint
+            ):
+                pending.append(factor_id)
+        return pending
+
     def list_event_factor_tags(self, *, session_id: str | None = None) -> list[EventFactorTag]:
         sql = """
             SELECT
@@ -605,7 +654,8 @@ class LedgerRepository:
                 source_ref,
                 event_locator_json,
                 content_preview_redacted,
-                tool_result_preview_redacted
+                tool_result_preview_redacted,
+                metadata_json
             FROM session_events
         """
         event_params: list[str] = []
@@ -667,6 +717,7 @@ class LedgerRepository:
                     source_ref=source_ref,
                     source_line=source_line,
                     tags=tags_by_event.get(event_key, []),
+                    metadata=_json_dict(str(row["metadata_json"] or "{}")),
                 )
             )
         return records
@@ -1796,6 +1847,14 @@ def _event_factor_channel(row: sqlite3.Row) -> str:
     except (IndexError, KeyError):
         return ""
     return str(metadata.get("factor_channel") or "")
+
+
+def _event_message_scope(row: sqlite3.Row) -> str:
+    try:
+        metadata = _json_dict(str(row["metadata_json"] or "{}"))
+    except (IndexError, KeyError):
+        return ""
+    return str(metadata.get("message_scope") or "")
 
 
 def _source_locator(row: sqlite3.Row | None) -> tuple[str, int]:

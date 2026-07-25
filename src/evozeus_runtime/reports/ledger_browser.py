@@ -14,6 +14,9 @@ from evozeus_runtime.ledger.repository import SessionAnalysisStatus, SessionEven
 MAX_RENDERED_EVENTS_PER_SESSION = 80
 CONTEXT_EVENTS_PER_EDGE = 20
 QUALITY_TABLE_LIMIT = 120
+QUALITY_EVIDENCE_LIMIT = 6
+FACTOR_EVIDENCE_RECORD_LIMIT = 4
+EVIDENCE_SNIPPET_CHARS = 520
 OFFICIAL_QUALITY_FACTOR_IDS = (
     "official.user-input-sentiment",
     "official.task-completion",
@@ -21,7 +24,7 @@ OFFICIAL_QUALITY_FACTOR_IDS = (
     "official.tool-failure-frequency",
     "official.session-resource-usage",
     "official.key-sentence-trends",
-    "official.usage-sentence-cloud",
+    "official.semantic-phrase-clusters",
 )
 NEGATIVE_SENTIMENT_VALUES = {"dissatisfaction", "problem_report", "correction_request"}
 QUALITY_LABELS = {
@@ -39,6 +42,54 @@ SENTIMENT_SEARCH_ALIASES = {
     "correction_request": "sentiment:negative 不满意 负面 纠正请求 correction_request user_sentiment",
     "positive_feedback": "满意 正面 positive_feedback user_sentiment",
     "neutral_request": "neutral_request user_sentiment",
+}
+FACTOR_EVIDENCE_LABELS = {
+    "official.user-input-sentiment": "用户输入情绪",
+    "official.task-completion": "任务完成判断",
+    "official.repeated-request": "重复请求",
+    "official.tool-failure-frequency": "工具失败",
+    "official.session-resource-usage": "资源使用",
+    "official.key-sentence-trends": "关键句",
+    "official.semantic-phrase-clusters": "语义短句簇",
+}
+SENTIMENT_EVIDENCE_TERMS = {
+    "correction_request": (
+        "不对",
+        "理解错",
+        "方向不对",
+        "改动太大",
+        "不要这样",
+        "不是这个",
+        "不是我想要",
+        "按我说",
+        "重新按",
+        "改成我说",
+        "你看错",
+    ),
+    "problem_report": (
+        "失败",
+        "报错",
+        "打不开",
+        "没有返回",
+        "没返回",
+        "没生效",
+        "不生效",
+        "出错",
+        "bug",
+        "异常",
+        "卡住",
+        "崩溃",
+        "无法运行",
+        "不能运行",
+    ),
+    "dissatisfaction": (
+        "不满意",
+        "不能接受",
+        "体验很差",
+        "又搞错",
+        "完全不对",
+        "太差",
+    ),
 }
 
 
@@ -392,6 +443,59 @@ def render_ledger_browser_html(
     .factor-body {{ border-top: 1px solid var(--line); padding: 12px 14px; }}
     .dataset-summary {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line-soft); }}
     .kv {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }}
+    .evidence-stack {{
+      display: grid;
+      gap: 8px;
+      min-width: 0;
+    }}
+    .factor-evidence {{
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--panel) 84%, var(--bg));
+      padding: 8px;
+    }}
+    .factor-evidence-title {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+    }}
+    .factor-evidence-summary {{
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+    }}
+    .evidence-item {{
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid var(--line-soft);
+    }}
+    .evidence-item-head {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }}
+    .evidence-snippet {{
+      margin-top: 4px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      color: var(--ink);
+    }}
+    .evidence-source {{
+      margin-top: 3px;
+      color: var(--muted-2);
+      font-size: 11px;
+      word-break: break-all;
+    }}
+    .evidence-empty {{
+      color: var(--muted);
+      font-size: 12px;
+    }}
     .quality-grid {{
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -464,14 +568,14 @@ def render_ledger_browser_html(
     .data-table tr:first-child td {{ border-top: 1px solid var(--line); }}
     .data-table th {{ color: var(--muted); font-weight: 650; }}
     .data-table tbody tr:hover {{ background: var(--panel-soft); }}
-    .skill-candidate-table {{ table-layout: fixed; min-width: 1320px; }}
-    .skill-candidate-table th:nth-child(1), .skill-candidate-table td:nth-child(1) {{ width: 140px; }}
+    .skill-candidate-table {{ table-layout: fixed; min-width: 1640px; }}
+    .skill-candidate-table th:nth-child(1), .skill-candidate-table td:nth-child(1) {{ width: 130px; }}
     .skill-candidate-table th:nth-child(2), .skill-candidate-table td:nth-child(2) {{ width: 250px; }}
     .skill-candidate-table th:nth-child(3), .skill-candidate-table td:nth-child(3) {{ width: 250px; }}
-    .skill-candidate-table th:nth-child(4), .skill-candidate-table td:nth-child(4) {{ width: 310px; }}
-    .skill-candidate-table th:nth-child(5), .skill-candidate-table td:nth-child(5) {{ width: 160px; }}
-    .skill-candidate-table th:nth-child(6), .skill-candidate-table td:nth-child(6) {{ width: 260px; }}
-    .skill-candidate-table th:nth-child(7), .skill-candidate-table td:nth-child(7) {{ width: 250px; }}
+    .skill-candidate-table th:nth-child(4), .skill-candidate-table td:nth-child(4) {{ width: 280px; }}
+    .skill-candidate-table th:nth-child(5), .skill-candidate-table td:nth-child(5) {{ width: 170px; }}
+    .skill-candidate-table th:nth-child(6), .skill-candidate-table td:nth-child(6) {{ width: 540px; }}
+    .skill-candidate-table th:nth-child(7), .skill-candidate-table td:nth-child(7) {{ width: 220px; }}
     .skill-candidate-table td {{ word-break: break-word; overflow-wrap: anywhere; }}
     .hidden {{ display: none !important; }}
     @media (prefers-color-scheme: dark) {{
@@ -726,10 +830,9 @@ def _quality_signal_for(
         score += min(0.08, 0.018 * resource_count)
         diagnostics.append(f"识别到 {resource_count} 类资源使用")
 
-    usage_sentence_count = int(metrics["usage_sentence_count"])
-    if usage_sentence_count:
-        score += min(0.05, 0.01 * usage_sentence_count)
-        diagnostics.append(f"识别到 {usage_sentence_count} 个高频表达/沟通模式")
+    semantic_cluster_count = int(metrics["semantic_cluster_count"])
+    if semantic_cluster_count:
+        diagnostics.append(f"识别到 {semantic_cluster_count} 个语义短句簇")
 
     coverage = len(present_factors) / float(len(OFFICIAL_QUALITY_FACTOR_IDS))
     score += (coverage - 0.5) * 0.04
@@ -743,6 +846,7 @@ def _quality_signal_for(
     conclusion = _skill_conclusion(label, recommendation)
     evidence_refs = _quality_evidence_refs(results)
     previews = _quality_evidence_previews(events, evidence_refs)
+    factor_evidence = _factor_evidence_details(results, events, compact=True)
     reasons = (risks or positives or diagnostics)[:4]
     if not reasons:
         reasons = ["factor 信号不足，暂不直接沉淀"]
@@ -770,6 +874,7 @@ def _quality_signal_for(
         "reasons": reasons,
         "evidence_refs": evidence_refs,
         "evidence_previews": previews,
+        "factor_evidence": factor_evidence,
         **metrics,
     }
     signal["search"] = _quality_search(signal)
@@ -783,7 +888,7 @@ def _quality_metrics(result_by_factor: dict[str, FactorResult]) -> dict[str, Any
     failure = result_by_factor.get("official.tool-failure-frequency")
     resource = result_by_factor.get("official.session-resource-usage")
     key_sentence = result_by_factor.get("official.key-sentence-trends")
-    usage_sentence = result_by_factor.get("official.usage-sentence-cloud")
+    semantic_phrases = result_by_factor.get("official.semantic-phrase-clusters")
 
     sentiment_records = _dataset_records(sentiment, "user_input_sentiment")
     sentiment_values = [
@@ -835,7 +940,7 @@ def _quality_metrics(result_by_factor: dict[str, FactorResult]) -> dict[str, Any
         "tool_failure_count": int(_score_value(failure, "tool_failure_count", 0.0)),
         "resource_count": int(_score_value(resource, "resource_count", 0.0)),
         "key_sentence_count": int(_score_value(key_sentence, "key_sentence_cluster_count", 0.0)),
-        "usage_sentence_count": int(_score_value(usage_sentence, "usage_sentence_count", 0.0)),
+        "semantic_cluster_count": int(_score_value(semantic_phrases, "semantic_phrase_cluster_count", 0.0)),
     }
 
 
@@ -845,27 +950,12 @@ def _quality_label(metrics: dict[str, Any], score: float) -> str:
     completion = str(metrics["completion_verdict"])
     repeated_count = int(metrics["repeated_request_count"])
     failure_count = int(metrics["tool_failure_count"])
-    key_sentence_count = int(metrics["key_sentence_count"])
-    resource_count = int(metrics["resource_count"])
-    usage_sentence_count = int(metrics["usage_sentence_count"])
-
-    if strong_user_problem or negative_count >= 2 or (negative_count and (completion in {"blocked", "not_completed"} or repeated_count or failure_count >= 2)):
+    if strong_user_problem or negative_count:
         return "problem_skill_candidate"
-    if repeated_count >= 2 or (repeated_count and (negative_count or completion != "completed")):
+    if repeated_count:
         return "repeat_skill_candidate"
-    if completion in {"blocked", "not_completed"} or failure_count >= 3:
+    if completion in {"blocked", "not_completed"}:
         return "failure_skill_candidate"
-    if (
-        completion == "completed"
-        and key_sentence_count >= 5
-        and resource_count >= 1
-        and failure_count <= 2
-        and negative_count == 0
-        and repeated_count == 0
-    ):
-        return "success_skill_candidate"
-    if (key_sentence_count >= 10 and resource_count >= 1) or usage_sentence_count >= 15:
-        return "workflow_skill_candidate"
     if score >= 0.45:
         return "review_needed"
     return "not_skill_candidate"
@@ -957,7 +1047,7 @@ def _render_quality_method_card(by_label: dict[str, int], candidate_count: int) 
         ("重复请求", "`repeated-request` 命中时，沉淀需求澄清、验收标准或防返工 checklist。"),
         ("阻塞失败", "`task-completion` blocked/not_completed 或工具失败集中时，沉淀 troubleshooting 和环境前置检查。"),
         ("流程证据", "`session-resource-usage` 解释 tool/skill/MCP 使用路径，帮助写 SKILL 的步骤和依赖。"),
-        ("表达模式", "`key-sentence-trends` 和 `usage-sentence-cloud` 提供触发语、关键动作、输出对象和反例。"),
+        ("表达模式", "`key-sentence-trends` 和 `semantic-phrase-clusters` 提供触发语、关键动作、输出对象和语义变体。"),
     ]
     body = "".join(
         '<div class="method-item">'
@@ -996,13 +1086,19 @@ def _render_quality_table(title: str, description: str, signals: list[dict[str, 
         f'<span class="badge">{len(signals)} sessions</span>',
         "</div>",
         '<div class="table-wrap"><table class="data-table skill-candidate-table"><thead><tr>',
-        "<th>结论</th><th>建议沉淀成</th><th>session</th><th>为什么</th><th>factor 指标</th><th>证据</th><th>下一步</th>",
+        "<th>结论</th><th>建议沉淀成</th><th>session</th><th>为什么</th><th>factor 指标</th><th>Factor 命中 input</th><th>下一步</th>",
         "</tr></thead><tbody>",
     ]
     for signal in rows:
         risks = "; ".join(str(item) for item in signal.get("risks", [])[:3]) or "无明显风险"
         reasons = "; ".join(str(item) for item in signal.get("reasons", [])[:3])
-        evidence = "; ".join(str(item) for item in signal.get("evidence_previews", [])[:2]) or _refs_preview(signal.get("evidence_refs", []))
+        fallback_evidence = "; ".join(str(item) for item in signal.get("evidence_previews", [])[:2]) or _refs_preview(
+            signal.get("evidence_refs", [])
+        )
+        evidence = _render_factor_evidence(
+            signal.get("factor_evidence", []),
+            fallback=fallback_evidence,
+        )
         signal_summary = (
             f'不满 {signal["negative_turn_count"]} / '
             f'重复 {signal["repeated_request_count"]} / '
@@ -1016,7 +1112,7 @@ def _render_quality_table(title: str, description: str, signals: list[dict[str, 
             f'<td><strong>{_esc(str(signal["title"]))}</strong><br><code>{_esc(str(signal["session_id"]))}</code><br><span class="meta">{_esc(str(signal["project_label"]))}</span></td>'
             f'<td>{_esc(str(signal["conclusion"]))}<br><span class="meta">{_esc(reasons or risks)}</span></td>'
             f'<td>{_esc(signal_summary)}<br><span class="meta">completion { _esc(str(signal["completion_verdict"])) } / coverage {_esc(_format_number(float(signal["factor_coverage"])))}</span></td>'
-            f'<td>{_esc(evidence)}</td>'
+            f"<td>{evidence}</td>"
             f'<td>{_esc(str(signal["next_action"]))}</td>'
             "</tr>"
         )
@@ -1131,7 +1227,7 @@ def _render_session(
     else:
         chunks.append('<div class="event"><div></div><div class="empty">没有 message index。先运行 scanner。</div></div>')
     if results:
-        chunks.append(_render_session_results(results))
+        chunks.append(_render_session_results(results, events))
     chunks.append("</details>")
     return "\n".join(chunks)
 
@@ -1184,15 +1280,20 @@ def _render_event(event: SessionEventRecord) -> str:
     )
 
 
-def _render_session_results(results: list[FactorResult]) -> str:
+def _render_session_results(results: list[FactorResult], events: list[SessionEventRecord]) -> str:
     chunks = ['<section class="factor-drawer"><h4>Session Detail · Factor Results</h4>']
     for result in sorted(results, key=lambda item: item.factor_id):
+        factor_evidence = _render_factor_evidence(
+            _factor_evidence_details([result], events, compact=False),
+            fallback="",
+        )
         chunks.append(
             f'<details class="factor-result" data-search="{_attr(_factor_search(result))}"><summary><strong>{_esc(result.factor_id)}</strong> '
             f'<span class="badge">{_esc(result.status)}</span></summary>'
             '<div class="factor-body">'
             f'<div class="kv">{_render_tags(result.tags)}</div>'
             f'{_render_scores(result.scores)}'
+            f"{factor_evidence}"
             f'{_render_result_datasets(result)}'
             "</div></details>"
         )
@@ -1510,7 +1611,7 @@ def _quality_evidence_refs(results: list[FactorResult]) -> list[dict[str, str]]:
         "official.tool-failure-frequency": 3,
         "official.key-sentence-trends": 4,
         "official.session-resource-usage": 5,
-        "official.usage-sentence-cloud": 6,
+        "official.semantic-phrase-clusters": 6,
     }
     for result in sorted(results, key=lambda item: priority.get(item.factor_id, 99)):
         for ref in result.evidence_refs:
@@ -1544,6 +1645,382 @@ def _quality_evidence_previews(events: list[SessionEventRecord], refs: list[dict
     return previews
 
 
+def _factor_evidence_details(
+    results: list[FactorResult],
+    events: list[SessionEventRecord],
+    *,
+    compact: bool,
+) -> list[dict[str, Any]]:
+    events_by_id = {event.event_id: event for event in events}
+    details: list[dict[str, Any]] = []
+    priority = {
+        "official.user-input-sentiment": 0,
+        "official.repeated-request": 1,
+        "official.task-completion": 2,
+        "official.tool-failure-frequency": 3,
+        "official.key-sentence-trends": 4,
+        "official.semantic-phrase-clusters": 5,
+        "official.session-resource-usage": 6,
+    }
+    for result in sorted(results, key=lambda item: priority.get(item.factor_id, 99)):
+        if result.factor_id == "official.user-input-sentiment":
+            details.extend(_sentiment_evidence_details(result, events_by_id, compact=compact))
+        elif result.factor_id == "official.repeated-request":
+            details.extend(_repeated_request_evidence_details(result, events_by_id))
+        elif result.factor_id == "official.task-completion":
+            details.extend(_task_completion_evidence_details(result, events_by_id, compact=compact))
+        elif result.factor_id == "official.tool-failure-frequency":
+            details.extend(_tool_failure_evidence_details(result, events_by_id))
+        else:
+            details.extend(_generic_factor_evidence_details(result, events_by_id, compact=compact))
+        if compact and len(details) >= QUALITY_EVIDENCE_LIMIT:
+            return details[:QUALITY_EVIDENCE_LIMIT]
+    return details[:QUALITY_EVIDENCE_LIMIT if compact else QUALITY_EVIDENCE_LIMIT]
+
+
+def _sentiment_evidence_details(
+    result: FactorResult,
+    events_by_id: dict[str, SessionEventRecord],
+    *,
+    compact: bool,
+) -> list[dict[str, Any]]:
+    records = _dataset_records(result, "user_input_sentiment")
+    if compact:
+        records = [record for record in records if str(record.get("sentiment_kind") or "") != "neutral_request"]
+    records = sorted(records, key=_sentiment_record_rank)[:FACTOR_EVIDENCE_RECORD_LIMIT]
+    details: list[dict[str, Any]] = []
+    for record in records:
+        event_id = str(record.get("event_id") or "")
+        event = events_by_id.get(event_id)
+        kind = str(record.get("sentiment_kind") or "unknown")
+        text = _sentiment_record_text(event, record)
+        item = _event_evidence_item(
+            event,
+            label="命中 input",
+            fallback_event_id=event_id,
+            text_override=text,
+        )
+        details.append(
+            {
+                "factor_id": result.factor_id,
+                "label": FACTOR_EVIDENCE_LABELS.get(result.factor_id, result.factor_id),
+                "tag": f"user_sentiment={kind}",
+                "summary": _join_meta(
+                    [
+                        f"confidence={_format_number(_float_value(record.get('confidence'), 0.0))}",
+                        str(record.get("nearest_example") or ""),
+                    ]
+                ),
+                "items": [item],
+            }
+        )
+    return details
+
+
+def _repeated_request_evidence_details(
+    result: FactorResult,
+    events_by_id: dict[str, SessionEventRecord],
+) -> list[dict[str, Any]]:
+    records = _dataset_records(result, "repeated_request_events")[:FACTOR_EVIDENCE_RECORD_LIMIT]
+    details: list[dict[str, Any]] = []
+    for record in records:
+        first_event_id = str(record.get("first_event_id") or "")
+        repeat_event_id = str(record.get("repeat_event_id") or record.get("event_id") or "")
+        details.append(
+            {
+                "factor_id": result.factor_id,
+                "label": FACTOR_EVIDENCE_LABELS.get(result.factor_id, result.factor_id),
+                "tag": "loop=repeated-request",
+                "summary": _join_meta(
+                    [
+                        str(record.get("chain_id") or ""),
+                        f"similarity={_format_number(_float_value(record.get('similarity_score'), 0.0))}",
+                        str(record.get("request_signature") or ""),
+                    ]
+                ),
+                "items": [
+                    _event_evidence_item(
+                        events_by_id.get(first_event_id),
+                        label="首次请求",
+                        fallback_event_id=first_event_id,
+                        text_override=str(record.get("first_input_text") or ""),
+                    ),
+                    _event_evidence_item(
+                        events_by_id.get(repeat_event_id),
+                        label="重复请求",
+                        fallback_event_id=repeat_event_id,
+                        text_override=str(record.get("repeat_input_text") or ""),
+                    ),
+                ],
+            }
+        )
+    return details
+
+
+def _task_completion_evidence_details(
+    result: FactorResult,
+    events_by_id: dict[str, SessionEventRecord],
+    *,
+    compact: bool,
+) -> list[dict[str, Any]]:
+    records = _dataset_records(result, "task_completion_verdict")
+    if compact:
+        records = [
+            record
+            for record in records
+            if str(record.get("verdict") or "") in {"blocked", "not_completed", "unknown"}
+            or str(record.get("evidence_event_id") or "")
+        ]
+    details: list[dict[str, Any]] = []
+    for record in records[:FACTOR_EVIDENCE_RECORD_LIMIT]:
+        event_id = str(record.get("evidence_event_id") or "")
+        details.append(
+            {
+                "factor_id": result.factor_id,
+                "label": FACTOR_EVIDENCE_LABELS.get(result.factor_id, result.factor_id),
+                "tag": f"task_completion={str(record.get('verdict') or 'unknown')}",
+                "summary": f"completion_score={_format_number(_float_value(record.get('completion_score'), 0.0))}",
+                "items": [
+                    _event_evidence_item(
+                        events_by_id.get(event_id),
+                        label="完成判断证据",
+                        fallback_event_id=event_id,
+                        text_override=str(record.get("evidence_preview") or ""),
+                    )
+                ],
+            }
+        )
+    return details
+
+
+def _tool_failure_evidence_details(
+    result: FactorResult,
+    events_by_id: dict[str, SessionEventRecord],
+) -> list[dict[str, Any]]:
+    records = _dataset_records(result, "tool_failure_frequency")[:FACTOR_EVIDENCE_RECORD_LIMIT]
+    details: list[dict[str, Any]] = []
+    for record in records:
+        event_ids = record.get("sample_event_ids")
+        if not isinstance(event_ids, list):
+            event_ids = []
+        items = [
+            _event_evidence_item(
+                events_by_id.get(str(event_id)),
+                label="失败事件",
+                fallback_event_id=str(event_id),
+            )
+            for event_id in event_ids[:3]
+        ]
+        if not items:
+            continue
+        details.append(
+            {
+                "factor_id": result.factor_id,
+                "label": FACTOR_EVIDENCE_LABELS.get(result.factor_id, result.factor_id),
+                "tag": f"tool_failure={str(record.get('tool_name') or 'unknown')}",
+                "summary": f"count={_format_number(_float_value(record.get('count'), 0.0))}",
+                "items": items,
+            }
+        )
+    return details
+
+
+def _generic_factor_evidence_details(
+    result: FactorResult,
+    events_by_id: dict[str, SessionEventRecord],
+    *,
+    compact: bool,
+) -> list[dict[str, Any]]:
+    if result.status != "matched" and compact:
+        return []
+    refs = [ref for ref in result.evidence_refs if isinstance(ref, dict)]
+    items: list[dict[str, Any]] = []
+    for ref in refs[:FACTOR_EVIDENCE_RECORD_LIMIT]:
+        event_id = str(ref.get("ref_id") or "")
+        items.append(
+            _event_evidence_item(
+                events_by_id.get(event_id),
+                label=str(ref.get("kind") or "evidence"),
+                fallback_event_id=event_id,
+            )
+        )
+    if not items:
+        return []
+    return [
+        {
+            "factor_id": result.factor_id,
+            "label": FACTOR_EVIDENCE_LABELS.get(result.factor_id, result.factor_id),
+            "tag": _factor_tag_summary(result),
+            "summary": "evidence_refs joined to session_events",
+            "items": items,
+        }
+    ]
+
+
+def _event_evidence_item(
+    event: SessionEventRecord | None,
+    *,
+    label: str,
+    fallback_event_id: str,
+    text_override: str = "",
+) -> dict[str, str]:
+    text = text_override.strip() if text_override else ""
+    if event is not None and not text:
+        text = event.content or event.tool_result_preview or ""
+    source = ""
+    role = ""
+    event_index = ""
+    if event is not None:
+        role = event.role or "unknown"
+        event_index = str(event.event_index)
+        source = f"{event.source_ref}:{event.source_line}" if event.source_line else event.source_ref
+    if not text:
+        text = "event content not materialized"
+    return {
+        "label": label,
+        "event_id": event.event_id if event is not None else fallback_event_id,
+        "event_index": event_index,
+        "role": role,
+        "text": _truncate_text(text, EVIDENCE_SNIPPET_CHARS),
+        "source": source,
+    }
+
+
+def _render_factor_evidence(details: object, *, fallback: str) -> str:
+    if not isinstance(details, list) or not details:
+        return f'<div class="evidence-empty">{_esc(fallback)}</div>' if fallback else ""
+    chunks = ['<div class="evidence-stack">']
+    for detail in details:
+        if not isinstance(detail, dict):
+            continue
+        chunks.append(
+            '<div class="factor-evidence">'
+            '<div class="factor-evidence-title">'
+            f'<span>{_esc(str(detail.get("label") or detail.get("factor_id") or "factor"))}</span>'
+            f'<span class="role">{_esc(str(detail.get("tag") or ""))}</span>'
+            f'<code>{_esc(str(detail.get("factor_id") or ""))}</code>'
+            "</div>"
+        )
+        summary = str(detail.get("summary") or "")
+        if summary:
+            chunks.append(f'<div class="factor-evidence-summary">{_esc(summary)}</div>')
+        items = detail.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                chunks.append(_render_evidence_item(item))
+        chunks.append("</div>")
+    chunks.append("</div>")
+    return "\n".join(chunks)
+
+
+def _render_evidence_item(item: dict[str, Any]) -> str:
+    event_index = str(item.get("event_index") or "")
+    index = f"#{event_index}" if event_index else "#?"
+    role = str(item.get("role") or "unknown")
+    source = str(item.get("source") or "")
+    source_html = f'<div class="evidence-source">source <code>{_esc(source)}</code></div>' if source else ""
+    return (
+        '<div class="evidence-item">'
+        '<div class="evidence-item-head">'
+        f'<span class="role">{_esc(str(item.get("label") or "evidence"))}</span>'
+        f'<span>{_esc(index)}</span>'
+        f'<span>{_esc(role)}</span>'
+        f'<code>{_esc(str(item.get("event_id") or ""))}</code>'
+        "</div>"
+        f'<div class="evidence-snippet">{_esc(str(item.get("text") or ""))}</div>'
+        f"{source_html}"
+        "</div>"
+    )
+
+
+def _sentiment_record_rank(record: dict[str, Any]) -> tuple[int, float]:
+    kind = str(record.get("sentiment_kind") or "")
+    priority = {
+        "dissatisfaction": 0,
+        "correction_request": 1,
+        "problem_report": 2,
+        "positive_feedback": 3,
+        "neutral_request": 4,
+    }.get(kind, 9)
+    confidence = _float_value(record.get("confidence"), 0.0)
+    return priority, -confidence
+
+
+def _sentiment_record_text(event: SessionEventRecord | None, record: dict[str, Any]) -> str:
+    for key in ("matched_excerpt", "input_text", "evidence_preview", "text_preview"):
+        value = str(record.get(key) or "").strip()
+        if value:
+            return value
+    if event is None:
+        return ""
+    text = event.content or event.tool_result_preview or ""
+    kind = str(record.get("sentiment_kind") or "")
+    sentence = _sentence_with_terms(text, SENTIMENT_EVIDENCE_TERMS.get(kind, ()))
+    return sentence or text
+
+
+def _sentence_with_terms(value: str, terms: tuple[str, ...]) -> str:
+    if not value or not terms:
+        return ""
+    normalized_terms = [term.lower() for term in terms if term]
+    for part in _split_evidence_sentences(value):
+        lowered = part.lower()
+        if any(term in lowered for term in normalized_terms):
+            return part
+    return ""
+
+
+def _split_evidence_sentences(value: str) -> list[str]:
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    parts: list[str] = []
+    current: list[str] = []
+    for char in normalized:
+        current.append(char)
+        if char in "\n。！？!?；;":
+            part = "".join(current).strip()
+            if part:
+                parts.append(part)
+            current = []
+    tail = "".join(current).strip()
+    if tail:
+        parts.append(tail)
+    return parts or [normalized.strip()]
+
+
+def _factor_tag_summary(result: FactorResult) -> str:
+    values = [f"{tag.get('type', '')}={tag.get('value', '')}" for tag in result.tags if isinstance(tag, dict)]
+    return ", ".join(value for value in values if value and value != "=") or result.status
+
+
+def _join_meta(values: list[str]) -> str:
+    return " / ".join(value for value in values if value)
+
+
+def _evidence_search(details: object) -> str:
+    if not isinstance(details, list):
+        return ""
+    values: list[str] = []
+    for detail in details:
+        if not isinstance(detail, dict):
+            continue
+        values.extend(str(detail.get(key) or "") for key in ("factor_id", "label", "tag", "summary"))
+        items = detail.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    values.extend(str(item.get(key) or "") for key in ("event_id", "role", "text", "source"))
+    return " ".join(values)
+
+
+def _truncate_text(value: str, limit: int) -> str:
+    normalized = value.strip()
+    if len(normalized) <= limit:
+        return normalized
+    return f"{normalized[: max(0, limit - 1)]}..."
+
+
 def _refs_preview(refs: object) -> str:
     if not isinstance(refs, list):
         return ""
@@ -1574,6 +2051,7 @@ def _quality_search(signal: dict[str, Any] | None) -> str:
         " ".join(str(item) for item in signal.get("risks", []) if item),
         " ".join(str(item) for item in signal.get("positives", []) if item),
         " ".join(str(item) for item in signal.get("diagnostics", []) if item),
+        _evidence_search(signal.get("factor_evidence")),
     ]
     if signal.get("is_skill_candidate"):
         parts.append("skill_candidate 成skill 成 skill 总结成skill 总结成 skill")

@@ -76,6 +76,8 @@ evozeus-runtime scan --provider codex --workspace /tmp/evozeus-workspace
 evozeus-runtime scan --provider codex --source tests/fixtures/codex_sessions --workspace /tmp/evozeus-workspace
 evozeus-runtime run --session-id session-minimal --factor default.tool_failure --pack-root tests/fixtures/factor_packs --workspace /tmp/evozeus-workspace
 evozeus-runtime report --session-id session-minimal --format markdown --format json --format html --workspace /tmp/evozeus-workspace
+evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root ../EvoZeus-session-signal-skill
+evozeus-runtime usage-profile-report --workspace /tmp/evozeus-workspace --format json --format html
 evozeus-runtime migrate-ledger --workspace /tmp/evozeus-workspace
 evozeus-runtime graph-browser --workspace /tmp/evozeus-workspace
 ```
@@ -94,8 +96,38 @@ python scripts/render_graphqlite_html.py --workspace /tmp/evozeus-workspace
 不传 `--source` 时，`codex` provider 默认扫描 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。显式传 `--source` 适合测试 fixture 或受控目录。
 不传 `--workspace` 时，ledger 和 report 默认写入当前工作目录下的 `.evozeus/`；需要放到别处时显式传 `--workspace /path/to/workspace`。
 `render_sqlite_html.py` 只读取该 workspace 下的 `.evozeus/runtime/index/results.sqlite3`，生成静态 HTML 可视化，不会重新扫描原始 session。
+`session-insights` 是一键 session 洞察入口：先扫描本地 Codex sessions，再复用本地已完成且未过期的 official factor 结果，只补跑缺失/过期 factor，最后生成 `.evozeus/runtime/reports/ai-usage-profile/index.html`、`.evozeus/runtime/reports/project-insights/project-analysis-zh.html` 和完整 ledger browser HTML。
+`usage-profile-report` 只读取已有 ledger，重新生成整合评测报告，不重新扫描 session。
 `migrate_sqlite_to_graphqlite.py` 按 `docs/design/graphqlite-sparse-evidence-ledger-design.md` 把 legacy SQLite ledger 迁到 `.evozeus/runtime/index/results.graph.sqlite3`，并把原始 `results.sqlite3` 备份为 `results.sqlite3.legacy`。Graph ledger 分支运行时 hard require `graphqlite`；未安装时会明确提示安装，不 silent fallback。
 `render_graphqlite_html.py` 只读取 GraphQLite graph ledger，生成 `.evozeus/runtime/reports/evozeus-graph.html`，用于查看 node / edge 分布、project、tag、factor、evidence 抽样和本地关系图。
+
+## Generate AI Usage Profile Report
+
+从干净 clone 运行：
+
+```bash
+cd /path/to/EvoZeus-infra
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -e .
+python3 -m pip install -e ../EvoZeus-session-signal-skill[nlp]
+evozeus-runtime session-insights \
+  --workspace "$HOME" \
+  --official-repo-root "../EvoZeus-session-signal-skill" \
+  --force \
+  --no-skip-fresh \
+  --project-min-sessions 1 \
+  --project-top-n 30
+```
+
+输出：
+
+- `.evozeus/runtime/index/results.sqlite3`
+- `.evozeus/runtime/reports/ai-usage-profile/index.html`
+- `.evozeus/runtime/reports/project-insights/project-analysis-zh.html`
+- 可选完整 ledger browser HTML
+
+本报告是本地生成、本地打开，HTML 文件较大不视为失败。
 
 ## Directory Map
 

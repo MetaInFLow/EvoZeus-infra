@@ -34,12 +34,12 @@
 
 | Asset kind | Target repo |
 | --- | --- |
-| CLI / TUI / companion / local API | `evozeus-infra` |
-| local registry / lockfile / `.evozeus/infra` state | `evozeus-infra` |
-| scanner execution / sandbox | `evozeus-infra` after lab / official metadata |
-| factor runner implementation | `evozeus-infra` |
-| draft Factor pack or scanner module | `evozeus-factor-lab` |
-| Session Signal SKILL / official review factor tools | `evozeus-session-signal-skill` |
+| CLI / TUI / companion / local API | `EvoZeus-infra` |
+| local registry / lockfile / `.evozeus/infra` state | `EvoZeus-infra` |
+| scanner execution / sandbox | `EvoZeus-infra` after lab / official metadata |
+| factor runner implementation | `EvoZeus-infra` |
+| draft Factor pack or scanner module | `EvoZeus-factor-lab` |
+| Session Signal SKILL / official review factor tools | `EvoZeus-session-signal-skill` |
 | official promoted Factor pack | future official Factor release mechanism |
 | registry pointer | `EvoZeus` main repo |
 

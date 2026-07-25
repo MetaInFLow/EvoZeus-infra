@@ -4,7 +4,7 @@
 - Owner: EvoZeus Core
 - Last updated: 2026-06-17
 
-> Migration note: 本文已从 `EvoZeus` 主 repo 移入 `evozeus-infra`。旧文中的 main-repo prototype 路径只作为历史设计线索；新的 infra implementation 应落在本 repo，不应把执行层加回 `EvoZeus` 主 repo。
+> Migration note: 本文已从 `EvoZeus` 主 repo 移入 `EvoZeus-infra`。旧文中的 main-repo prototype 路径只作为历史设计线索；新的 infra implementation 应落在本 repo，不应把执行层加回 `EvoZeus` 主 repo。
 
 ## 背景
 
