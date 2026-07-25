@@ -9,10 +9,10 @@ from evozeus_runtime.sessions.schema import SessionEnvelope, SessionEvent
 EXPECTED_OFFICIAL_FACTOR_IDS = {
     "official.key-sentence-trends",
     "official.repeated-request",
+    "official.semantic-phrase-clusters",
     "official.session-resource-usage",
     "official.task-completion",
     "official.tool-failure-frequency",
-    "official.usage-sentence-cloud",
     "official.user-input-sentiment",
 }
 
@@ -47,14 +47,14 @@ def test_official_factor_bridge_uses_source_factor_xml_contract(tmp_path):
     assert "raw body" in pack.introduction.privacy_en.lower()
 
 
-def test_official_factor_bridge_preserves_datasets_and_uses_compact_tags(tmp_path):
+def test_official_factor_bridge_preserves_semantic_phrase_clusters(tmp_path):
     pack_root = tmp_path / "official-packs"
     OfficialFactorPackBuilder(
         official_repo_root=_official_repo_root(),
         output_pack_root=pack_root,
     ).build()
 
-    factor = FactorPackRepository(pack_root).load("official.usage-sentence-cloud")
+    factor = FactorPackRepository(pack_root).load("official.semantic-phrase-clusters")
     result = factor.run(
         FactorContext(
             session=SessionEnvelope(
@@ -62,18 +62,18 @@ def test_official_factor_bridge_preserves_datasets_and_uses_compact_tags(tmp_pat
                 provider="codex",
                 source_ref="/tmp/s1.jsonl",
                 events=[
-                    SessionEvent(event_id="u1", role="user", content="不要改文件，只输出方案"),
-                    SessionEvent(event_id="u2", role="user", content="不要改文件，只输出方案"),
+                    SessionEvent(event_id="u1", role="user", content="把项目拉起来"),
+                    SessionEvent(event_id="u2", role="user", content="启动 dev server"),
                 ],
             )
         )
     )
 
     assert result.status == "matched"
-    assert result.datasets[0]["semantic_type"] == "high_frequency_phrase_set"
-    assert result.presentations[0]["component_ref"] == "ui.native-static.word-cloud.v1"
-    assert result.tags == [{"type": "usage_sentence", "value": "high_frequency"}]
+    assert result.datasets[0]["semantic_type"] == "semantic_phrase_cluster_set"
+    assert result.datasets[0]["records"][0]["cluster_id"] == "intent.run_project"
+    assert result.tags == [{"type": "semantic_phrase", "value": "clustered"}]
 
 
 def _official_repo_root() -> Path:
-    return Path(__file__).resolve().parents[3] / "evozeus-session-signal-skill"
+    return Path(__file__).resolve().parents[3] / "EvoZeus-session-signal-skill"

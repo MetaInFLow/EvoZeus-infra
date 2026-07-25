@@ -7,7 +7,7 @@
 
 ## 1. 结论
 
-`evozeus-infra` 的 local ledger 迁到 **GraphQLite-first**。
+`EvoZeus-infra` 的 local ledger 迁到 **GraphQLite-first**。
 
 当前 `results.sqlite3` 里的关系表只作为一次性迁移输入。迁移完成后，scanner、runner、report、cohort、cluster 都读写 GraphQLite graph store。GraphQLite 仍然是本地 SQLite 扩展，不引入外部图数据库服务，不改变 local-first / upload-off 的默认边界。
 

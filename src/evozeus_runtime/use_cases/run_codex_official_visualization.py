@@ -8,7 +8,9 @@ from time import perf_counter
 from evozeus_runtime.factors.official_bridge import OfficialFactorPackBuilder
 from evozeus_runtime.ledger.paths import RuntimePaths
 from evozeus_runtime.ledger.repository import LedgerRepository
+from evozeus_runtime.use_cases.generate_ai_usage_profile_report import generate_ai_usage_profile_report
 from evozeus_runtime.use_cases.generate_ledger_browser import generate_ledger_browser
+from evozeus_runtime.use_cases.generate_project_insights import generate_project_insights_site
 from evozeus_runtime.use_cases.run_factors import run_factors
 from evozeus_runtime.use_cases.scan_sessions import scan_sessions
 
@@ -18,6 +20,10 @@ class CodexOfficialVisualizationResult:
     workspace_root: Path
     ledger_path: Path
     html_path: Path
+    project_insights_html_path: Path
+    usage_profile_html_path: Path
+    project_insights_project_count: int
+    project_insights_session_count: int
     session_count: int
     factor_count: int
     ran_count: int
@@ -33,6 +39,8 @@ def run_codex_official_visualization(
     force: bool = False,
     skip_fresh: bool = True,
     output_path: Path | None = None,
+    project_min_sessions: int = 8,
+    project_top_n: int = 20,
     progress: Callable[[str], None] | None = None,
 ) -> CodexOfficialVisualizationResult:
     started_at = perf_counter()
@@ -59,7 +67,10 @@ def run_codex_official_visualization(
     skipped_count = 0
     error_count = 0
     for index, status in enumerate(statuses, start=1):
-        if skip_fresh and not force and status.pending_factor_count == 0:
+        factor_ids_to_run = factor_ids
+        if skip_fresh and not force:
+            factor_ids_to_run = ledger.list_pending_factor_ids(session_id=status.session_id, factor_ids=factor_ids)
+        if skip_fresh and not force and not factor_ids_to_run:
             skipped_count += len(factor_ids)
             if index == total_sessions or index % 100 == 0:
                 _emit(
@@ -68,8 +79,10 @@ def run_codex_official_visualization(
                     f"skipped={skipped_count} errors={error_count}",
                 )
             continue
+        if skip_fresh and not force:
+            skipped_count += len(factor_ids) - len(factor_ids_to_run)
         session_started_at = perf_counter()
-        pending_count = status.pending_factor_count if not force else len(factor_ids)
+        pending_count = len(factor_ids_to_run)
         _emit(
             progress,
             f"session_start index={index}/{total_sessions} session_id={status.session_id} pending={pending_count}",
@@ -77,11 +90,11 @@ def run_codex_official_visualization(
         run_result = run_factors(
             workspace_root=workspace_root,
             session_id=status.session_id,
-            factor_ids=factor_ids,
+            factor_ids=factor_ids_to_run,
             pack_root=pack_root,
             progress=progress,
         )
-        ran_count += len(factor_ids)
+        ran_count += len(factor_ids_to_run)
         error_count += run_result.error_count
         elapsed = perf_counter() - session_started_at
         _emit(
@@ -93,6 +106,27 @@ def run_codex_official_visualization(
     html_path = output_path or (paths.runtime_root / "reports" / "codex-factor-visualization.html")
     _emit(progress, f"html_start output={html_path}")
     html_result = generate_ledger_browser(workspace_root=workspace_root, output_path=html_path)
+    _emit(progress, f"project_insights_start min_sessions={project_min_sessions} top_n={project_top_n}")
+    project_insights_result = generate_project_insights_site(
+        workspace_root=workspace_root,
+        formats=["markdown", "json", "html"],
+        min_sessions=project_min_sessions,
+        top_n=project_top_n,
+    )
+    _emit(
+        progress,
+        f"project_insights_done projects={project_insights_result.project_count} "
+        f"sessions={project_insights_result.session_count} html={project_insights_result.html_path}",
+    )
+    _emit(progress, "usage_profile_start")
+    usage_profile_result = generate_ai_usage_profile_report(
+        workspace_root=workspace_root,
+        formats=["markdown", "json", "html"],
+    )
+    _emit(
+        progress,
+        f"usage_profile_done html={usage_profile_result.html_path} mbti={usage_profile_result.mbti_code}",
+    )
     db_size = html_result.ledger_path.stat().st_size if html_result.ledger_path.exists() else 0
     elapsed = perf_counter() - started_at
     _emit(
@@ -105,6 +139,10 @@ def run_codex_official_visualization(
         workspace_root=workspace_root,
         ledger_path=html_result.ledger_path,
         html_path=html_result.html_path,
+        project_insights_html_path=project_insights_result.html_path,
+        usage_profile_html_path=usage_profile_result.html_path,
+        project_insights_project_count=project_insights_result.project_count,
+        project_insights_session_count=project_insights_result.session_count,
         session_count=scan_result.session_count,
         factor_count=len(factor_ids),
         ran_count=ran_count,

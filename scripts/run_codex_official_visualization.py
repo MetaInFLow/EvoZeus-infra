@@ -62,9 +62,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--official-repo-root",
-        default=_cluster_root() / "10-repos" / "evozeus-session-signal-skill",
+        default=_cluster_root() / "10-repos" / "EvoZeus-session-signal-skill",
         type=Path,
-        help="Path to evozeus-session-signal-skill.",
+        help="Path to EvoZeus-session-signal-skill.",
     )
     parser.add_argument(
         "--output",
@@ -82,6 +82,18 @@ def main() -> int:
         action="store_true",
         help="Print every factor start/done progress event.",
     )
+    parser.add_argument(
+        "--project-min-sessions",
+        default=8,
+        type=int,
+        help="Minimum sessions required for a project to appear in project insights.",
+    )
+    parser.add_argument(
+        "--project-top-n",
+        default=20,
+        type=int,
+        help="Top insight items per project in project insights.",
+    )
     args = parser.parse_args()
 
     _add_src_to_path()
@@ -93,6 +105,8 @@ def main() -> int:
         force=args.force,
         skip_fresh=not args.no_skip_fresh,
         output_path=args.output,
+        project_min_sessions=args.project_min_sessions,
+        project_top_n=args.project_top_n,
         progress=lambda message: _print_progress(message, verbose_factors=args.verbose_factors),
     )
     print(f"sessions={result.session_count}")
@@ -103,6 +117,9 @@ def main() -> int:
     print(f"db_size_bytes={result.db_size_bytes}")
     print(f"ledger={result.ledger_path}")
     print(f"html={result.html_path}")
+    print(f"project_insights_html={result.project_insights_html_path}")
+    print(f"project_insights_projects={result.project_insights_project_count}")
+    print(f"project_insights_sessions={result.project_insights_session_count}")
     return 0 if result.error_count == 0 else 1
 
 
