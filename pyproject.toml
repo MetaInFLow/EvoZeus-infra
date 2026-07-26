@@ -24,6 +24,7 @@ dev = [
 
 [project.scripts]
 evozeus-runtime = "evozeus_runtime.cli.main:app"
+evozeus-coevolve = "evozeus_runtime.cli.coevolve:app"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/evozeus_runtime"]
