@@ -1,6 +1,9 @@
 import importlib
+import os
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from evozeus_runtime.use_cases.run_codex_official_visualization import run_codex_official_visualization
 
@@ -128,7 +131,10 @@ def test_run_codex_official_visualization_runs_only_pending_factor_ids(monkeypat
 
 
 def _official_repo_root() -> Path:
-    return Path(__file__).resolve().parents[3] / "EvoZeus-session-signal-skill"
+    configured = os.environ.get("EVOZEUS_OFFICIAL_REPO_ROOT")
+    if not configured:
+        pytest.skip("EVOZEUS_OFFICIAL_REPO_ROOT is required for cross-repo visualization tests")
+    return Path(configured).expanduser().resolve()
 
 
 def _expected_official_factor_count() -> int:

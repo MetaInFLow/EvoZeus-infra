@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+
+import pytest
 
 from evozeus_runtime.factors.base import FactorContext
 from evozeus_runtime.factors.official_bridge import OfficialFactorPackBuilder
@@ -76,4 +79,7 @@ def test_official_factor_bridge_preserves_semantic_phrase_clusters(tmp_path):
 
 
 def _official_repo_root() -> Path:
-    return Path(__file__).resolve().parents[3] / "EvoZeus-session-signal-skill"
+    configured = os.environ.get("EVOZEUS_OFFICIAL_REPO_ROOT")
+    if not configured:
+        pytest.skip("EVOZEUS_OFFICIAL_REPO_ROOT is required for cross-repo Factor integration tests")
+    return Path(configured).expanduser().resolve()

@@ -76,11 +76,32 @@ evozeus-runtime scan --provider codex --workspace /tmp/evozeus-workspace
 evozeus-runtime scan --provider codex --source tests/fixtures/codex_sessions --workspace /tmp/evozeus-workspace
 evozeus-runtime run --session-id session-minimal --factor default.tool_failure --pack-root tests/fixtures/factor_packs --workspace /tmp/evozeus-workspace
 evozeus-runtime report --session-id session-minimal --format markdown --format json --format html --workspace /tmp/evozeus-workspace
-evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root ../EvoZeus-session-signal-skill
+evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root /path/to/EvoZeus-session-signal-skill
 evozeus-runtime usage-profile-report --workspace /tmp/evozeus-workspace --format json --format html
 evozeus-runtime migrate-ledger --workspace /tmp/evozeus-workspace
 evozeus-runtime graph-browser --workspace /tmp/evozeus-workspace
 ```
+
+Collaborative Evolution 的执行入口在同一 EvoZeus Runtime package 中，但使用独立产品命令：
+
+```bash
+evozeus-coevolve contracts verify --pack ../EvoZeus-CoEvolve/contracts/v1
+evozeus-coevolve contracts install \
+  --source ../EvoZeus-CoEvolve/contracts/v1 \
+  --evozeus-home "$HOME/.evozeus"
+evozeus-coevolve skill plan \
+  --target /absolute/path/to/existing-skill \
+  --repo OWNER/REPO \
+  --skill-name existing-skill
+evozeus-coevolve skill attach \
+  --target /absolute/path/to/existing-skill \
+  --repo OWNER/REPO \
+  --skill-name existing-skill
+evozeus-coevolve skill list
+evozeus-coevolve skill detach --repo OWNER/REPO
+```
+
+当前 Slice-01 只开放 `external-sidecar`：它读取目标目录并计算 tree hash，target-owned bytes 始终为零写入。Contract pack 安装到 `~/.evozeus/packs/coevolve/`，attachment registry 写入 `~/.evozeus/coevolve/targets/`。目标 repo 的 `.evozeus-wrapper/`、`.github/`、`SKILL.md`、scripts 和 references 不由本入口修改。`governed-sidecar` 和正式 evolution candidate PR 后续按 CoEvolve contract 单独开放。
 
 Repository scripts:
 
@@ -95,6 +116,8 @@ python scripts/render_graphqlite_html.py --workspace /tmp/evozeus-workspace
 
 不传 `--source` 时，`codex` provider 默认扫描 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。显式传 `--source` 适合测试 fixture 或受控目录。
 不传 `--workspace` 时，ledger 和 report 默认写入当前工作目录下的 `.evozeus/`；需要放到别处时显式传 `--workspace /path/to/workspace`。
+由 EvoZeus Stable 或 UAT 启动时，`EVOZEUS_RUNTIME_STATE_ROOT` 会把 ledger、report、logs 和 CoEvolve attachment state 路由到各自渠道目录。该显式渠道路径优先于 workspace 默认目录，两个渠道不会共用运行状态。
+`session-insights` 必须通过 `--official-repo-root` 或 `EVOZEUS_OFFICIAL_REPO_ROOT` 提供官方 Factor repo；运行时不再猜测同级目录。
 `render_sqlite_html.py` 只读取该 workspace 下的 `.evozeus/runtime/index/results.sqlite3`，生成静态 HTML 可视化，不会重新扫描原始 session。
 `session-insights` 是一键 session 洞察入口：先扫描本地 Codex sessions，再复用本地已完成且未过期的 official factor 结果，只补跑缺失/过期 factor，最后生成 `.evozeus/runtime/reports/ai-usage-profile/index.html`、`.evozeus/runtime/reports/project-insights/project-analysis-zh.html` 和完整 ledger browser HTML。
 `usage-profile-report` 只读取已有 ledger，重新生成整合评测报告，不重新扫描 session。
@@ -141,6 +164,7 @@ evozeus-runtime session-insights \
 | `src/evozeus_runtime/reports/` | Markdown / JSON / HTML report renderers |
 | `src/evozeus_runtime/policy/` | Permission gate |
 | `src/evozeus_runtime/registry/` | Official release metadata verifier |
+| `src/evozeus_runtime/coevolve/` | Collaborative Evolution contract loading、local attachment registry 与后续 runtime execution |
 | `scripts/` | Direct scanner / runner helper scripts |
 | `tests/fixtures/` | Contract fixtures for scanner and Factor packs |
 | `docs/design/` | Active design docs |
