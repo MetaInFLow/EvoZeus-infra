@@ -6,7 +6,7 @@
   "source_revision": "test-fixture",
   "runtime_compatibility": {
     "min_inclusive": "0.1.0",
-    "max_exclusive": "0.2.0"
+    "max_exclusive": "0.3.0"
   },
   "files": [
     {

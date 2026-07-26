@@ -227,7 +227,7 @@ def test_codex_official_visualization_script_writes_final_html(tmp_path):
             "--workspace",
             str(tmp_path / "workspace"),
             "--official-repo-root",
-            str(Path("../EvoZeus-session-signal-skill").resolve()),
+            str(_official_repo_root()),
             "--force",
             "--project-min-sessions",
             "1",
@@ -251,5 +251,11 @@ def test_codex_official_visualization_script_writes_final_html(tmp_path):
 
 
 def _expected_official_factor_count() -> int:
-    official_root = Path("../EvoZeus-session-signal-skill").resolve()
-    return len(list((official_root / "factors").glob("*/FACTOR.xml")))
+    return len(list((_official_repo_root() / "factors").glob("*/FACTOR.xml")))
+
+
+def _official_repo_root() -> Path:
+    configured = os.environ.get("EVOZEUS_OFFICIAL_REPO_ROOT")
+    if not configured:
+        pytest.skip("EVOZEUS_OFFICIAL_REPO_ROOT is required for cross-repo script tests")
+    return Path(configured).expanduser().resolve()

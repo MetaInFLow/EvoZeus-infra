@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 
 @dataclass(frozen=True)
 class RuntimePaths:
     workspace_root: Path
+    explicit_state_root: Path | None = None
 
     @classmethod
     def for_workspace(cls, workspace_root: Path) -> RuntimePaths:
-        return cls(workspace_root=workspace_root)
+        configured = os.environ.get("EVOZEUS_RUNTIME_STATE_ROOT")
+        return cls(
+            workspace_root=workspace_root.expanduser().resolve(),
+            explicit_state_root=Path(configured).expanduser().resolve() if configured else None,
+        )
 
     @property
     def state_root(self) -> Path:
-        return self.workspace_root / ".evozeus"
+        return self.explicit_state_root or self.workspace_root / ".evozeus"
 
     @property
     def runtime_root(self) -> Path:

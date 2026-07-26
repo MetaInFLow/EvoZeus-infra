@@ -76,7 +76,7 @@ evozeus-runtime scan --provider codex --workspace /tmp/evozeus-workspace
 evozeus-runtime scan --provider codex --source tests/fixtures/codex_sessions --workspace /tmp/evozeus-workspace
 evozeus-runtime run --session-id session-minimal --factor default.tool_failure --pack-root tests/fixtures/factor_packs --workspace /tmp/evozeus-workspace
 evozeus-runtime report --session-id session-minimal --format markdown --format json --format html --workspace /tmp/evozeus-workspace
-evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root ../EvoZeus-session-signal-skill
+evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root /path/to/EvoZeus-session-signal-skill
 evozeus-runtime usage-profile-report --workspace /tmp/evozeus-workspace --format json --format html
 evozeus-runtime migrate-ledger --workspace /tmp/evozeus-workspace
 evozeus-runtime graph-browser --workspace /tmp/evozeus-workspace
@@ -116,6 +116,8 @@ python scripts/render_graphqlite_html.py --workspace /tmp/evozeus-workspace
 
 不传 `--source` 时，`codex` provider 默认扫描 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。显式传 `--source` 适合测试 fixture 或受控目录。
 不传 `--workspace` 时，ledger 和 report 默认写入当前工作目录下的 `.evozeus/`；需要放到别处时显式传 `--workspace /path/to/workspace`。
+由 EvoZeus Stable 或 UAT 启动时，`EVOZEUS_RUNTIME_STATE_ROOT` 会把 ledger、report、logs 和 CoEvolve attachment state 路由到各自渠道目录。该显式渠道路径优先于 workspace 默认目录，两个渠道不会共用运行状态。
+`session-insights` 必须通过 `--official-repo-root` 或 `EVOZEUS_OFFICIAL_REPO_ROOT` 提供官方 Factor repo；运行时不再猜测同级目录。
 `render_sqlite_html.py` 只读取该 workspace 下的 `.evozeus/runtime/index/results.sqlite3`，生成静态 HTML 可视化，不会重新扫描原始 session。
 `session-insights` 是一键 session 洞察入口：先扫描本地 Codex sessions，再复用本地已完成且未过期的 official factor 结果，只补跑缺失/过期 factor，最后生成 `.evozeus/runtime/reports/ai-usage-profile/index.html`、`.evozeus/runtime/reports/project-insights/project-analysis-zh.html` 和完整 ledger browser HTML。
 `usage-profile-report` 只读取已有 ledger，重新生成整合评测报告，不重新扫描 session。

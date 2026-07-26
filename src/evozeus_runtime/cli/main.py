@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import typer
@@ -68,10 +69,10 @@ def report(
 @app.command("scan-session-report")
 def session_insights(
     workspace: Path = typer.Option(Path.home(), "--workspace", help="Workspace root for .evozeus state. Defaults to home."),
-    official_repo_root: Path = typer.Option(
-        Path("../EvoZeus-session-signal-skill").resolve(),
+    official_repo_root: Path | None = typer.Option(
+        None,
         "--official-repo-root",
-        help="Path to EvoZeus-session-signal-skill.",
+        help="Explicit path to EvoZeus-session-signal-skill. EVOZEUS_OFFICIAL_REPO_ROOT is also supported.",
     ),
     output: Path | None = typer.Option(
         None,
@@ -83,9 +84,16 @@ def session_insights(
     project_min_sessions: int = typer.Option(8, "--project-min-sessions", min=1),
     project_top_n: int = typer.Option(20, "--project-top-n", min=1, max=200),
 ) -> None:
+    resolved_official_root = official_repo_root
+    if resolved_official_root is None and os.environ.get("EVOZEUS_OFFICIAL_REPO_ROOT"):
+        resolved_official_root = Path(os.environ["EVOZEUS_OFFICIAL_REPO_ROOT"])
+    if resolved_official_root is None:
+        raise typer.BadParameter(
+            "Provide --official-repo-root or EVOZEUS_OFFICIAL_REPO_ROOT; sibling-directory guessing is disabled."
+        )
     result = run_codex_official_visualization(
         workspace_root=workspace,
-        official_repo_root=official_repo_root,
+        official_repo_root=resolved_official_root.expanduser().resolve(),
         force=force,
         skip_fresh=not no_skip_fresh,
         output_path=output,

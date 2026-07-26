@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Literal, NoReturn
 
@@ -17,6 +18,11 @@ contracts_app = typer.Typer(help="Verify and install pinned CoEvolve contract pa
 skill_app = typer.Typer(help="Attach existing Skillware without changing target-owned files.")
 app.add_typer(contracts_app, name="contracts")
 app.add_typer(skill_app, name="skill")
+
+
+def _configured_evozeus_home() -> Path:
+    configured = os.environ.get("EVOZEUS_RUNTIME_STATE_ROOT") or os.environ.get("EVOZEUS_HOME")
+    return Path(configured).expanduser().resolve() if configured else Path.home() / ".evozeus"
 
 
 def _emit(payload: dict[str, object]) -> None:
@@ -56,7 +62,7 @@ def contracts_verify(
 def contracts_install(
     source: Path = typer.Option(..., "--source", help="Verified source contract bundle."),
     evozeus_home: Path = typer.Option(
-        Path.home() / ".evozeus",
+        _configured_evozeus_home(),
         "--evozeus-home",
         help="EvoZeus installation and local-state root.",
     ),
@@ -87,7 +93,7 @@ def skill_attach(
     target_kind: Literal["skillware", "software"] = typer.Option("skillware", "--target-kind"),
     contract_pack: Path | None = typer.Option(None, "--contract-pack"),
     evozeus_home: Path = typer.Option(
-        Path.home() / ".evozeus",
+        _configured_evozeus_home(),
         "--evozeus-home",
         help="EvoZeus installation and local-state root.",
     ),
@@ -121,7 +127,7 @@ def skill_plan(
     target_kind: Literal["skillware", "software"] = typer.Option("skillware", "--target-kind"),
     contract_pack: Path | None = typer.Option(None, "--contract-pack"),
     evozeus_home: Path = typer.Option(
-        Path.home() / ".evozeus",
+        _configured_evozeus_home(),
         "--evozeus-home",
         help="EvoZeus installation and local-state root.",
     ),
@@ -151,7 +157,7 @@ def skill_plan(
 def skill_detach(
     canonical_repo: str = typer.Option(..., "--repo", help="Canonical OWNER/REPO identity."),
     evozeus_home: Path = typer.Option(
-        Path.home() / ".evozeus",
+        _configured_evozeus_home(),
         "--evozeus-home",
         help="EvoZeus installation and local-state root.",
     ),
@@ -172,7 +178,7 @@ def skill_detach(
 @skill_app.command("list")
 def skill_list(
     evozeus_home: Path = typer.Option(
-        Path.home() / ".evozeus",
+        _configured_evozeus_home(),
         "--evozeus-home",
         help="EvoZeus installation and local-state root.",
     ),
