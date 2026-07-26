@@ -82,6 +82,27 @@ evozeus-runtime migrate-ledger --workspace /tmp/evozeus-workspace
 evozeus-runtime graph-browser --workspace /tmp/evozeus-workspace
 ```
 
+Collaborative Evolution 的执行入口在同一 EvoZeus Runtime package 中，但使用独立产品命令：
+
+```bash
+evozeus-coevolve contracts verify --pack ../EvoZeus-CoEvolve/contracts/v1
+evozeus-coevolve contracts install \
+  --source ../EvoZeus-CoEvolve/contracts/v1 \
+  --evozeus-home "$HOME/.evozeus"
+evozeus-coevolve skill plan \
+  --target /absolute/path/to/existing-skill \
+  --repo OWNER/REPO \
+  --skill-name existing-skill
+evozeus-coevolve skill attach \
+  --target /absolute/path/to/existing-skill \
+  --repo OWNER/REPO \
+  --skill-name existing-skill
+evozeus-coevolve skill list
+evozeus-coevolve skill detach --repo OWNER/REPO
+```
+
+当前 Slice-01 只开放 `external-sidecar`：它读取目标目录并计算 tree hash，target-owned bytes 始终为零写入。Contract pack 安装到 `~/.evozeus/packs/coevolve/`，attachment registry 写入 `~/.evozeus/coevolve/targets/`。目标 repo 的 `.evozeus-wrapper/`、`.github/`、`SKILL.md`、scripts 和 references 不由本入口修改。`governed-sidecar` 和正式 evolution candidate PR 后续按 CoEvolve contract 单独开放。
+
 Repository scripts:
 
 ```bash
@@ -141,6 +162,7 @@ evozeus-runtime session-insights \
 | `src/evozeus_runtime/reports/` | Markdown / JSON / HTML report renderers |
 | `src/evozeus_runtime/policy/` | Permission gate |
 | `src/evozeus_runtime/registry/` | Official release metadata verifier |
+| `src/evozeus_runtime/coevolve/` | Collaborative Evolution contract loading、local attachment registry 与后续 runtime execution |
 | `scripts/` | Direct scanner / runner helper scripts |
 | `tests/fixtures/` | Contract fixtures for scanner and Factor packs |
 | `docs/design/` | Active design docs |
