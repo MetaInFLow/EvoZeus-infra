@@ -1,181 +1,152 @@
-# evozeus-runtime
+<h1 align="center">EvoZeus Infra</h1>
 
-EvoZeus local scanner / runner runtime。
+<p align="center"><strong>The opt-in local runtime for scanning, Factors, evidence ledgers, and reports.</strong></p>
 
-本 repo 负责扫描本地 session、标准化为 `SessionEnvelope`、运行 selected Factor、写入本地 ledger，并生成 Markdown / JSON / HTML report。
+<p align="center">
+  <a href="https://github.com/MetaInFLow/EvoZeus-infra/actions/workflows/ci.yml"><img src="https://github.com/MetaInFLow/EvoZeus-infra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/MetaInFLow/EvoZeus-infra/releases/latest"><img src="https://img.shields.io/github/v/release/MetaInFLow/EvoZeus-infra" alt="Release"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
+</p>
 
-它不是默认上传工具，不是 Factor marketplace，不是未审 Factor 的安装源，也不承接 EvoZeus 主 repo 的 protocol / governance / registry pointer 语义。
+<p align="center">
+  Part of <a href="https://github.com/MetaInFLow/EvoZeus"><strong>EvoZeus</strong></a> ·
+  <a href="#quick-start">Quick Start</a> · <a href="docs/README.md">Documentation</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-## P0 Scope
+EvoZeus Infra executes approved local analysis. It discovers supported session sources, normalizes them into a shared envelope, runs selected Factors, stores evidence references in a local ledger, and renders Markdown, JSON, or HTML reports. Normal users reach it through the EvoZeus product CLI; direct commands are available for runtime development and controlled local operation.
 
-- Codex local session scanner。
-- `SessionEnvelope` / `SessionEvent` schema。
-- `FactorPack` loader。
-- `FactorRunner`。
-- in-process 和 subprocess Factor runtime strategy。
-- SQLite local ledger。
-- Markdown / JSON / HTML report。
-- Permission gate for local reads, writes, commands, env, and network。
-- Official Factor release metadata 的 checksum / attestation / compatibility verifier。
+```mermaid
+flowchart LR
+    S["Local session source"] --> A["Scanner adapter"]
+    A --> E["Session envelope"]
+    E --> F["Selected Factor tools"]
+    F --> L["Local evidence ledger"]
+    L --> R["Markdown / JSON / HTML reports"]
+```
 
-## Non-goals
+## Table of contents
 
-- 不默认全盘扫描。
-- 不默认联网。
-- 不默认上传 raw session。
-- 不直接安装 lab branch 或未审 Factor。
-- 不把 JS 作为 core runtime。
-- P0 不做完整 TUI / companion / GUI。
+- [Quick start](#quick-start)
+- [Runtime capabilities](#runtime-capabilities)
+- [Command surface](#command-surface)
+- [Component integrations](#component-integrations)
+- [State and safety](#state-and-safety)
+- [Repository layout](#repository-layout)
+- [Development](#development)
+- [License](#license)
 
-## Architecture
+## Quick start
+
+Create an isolated environment and install the runtime:
+
+```console
+$ python3 -m venv .venv
+$ . .venv/bin/activate
+$ python3 -m pip install -e ".[dev]"
+```
+
+Verify the local runtime:
+
+```console
+$ evozeus-runtime status
+evozeus-runtime 0.2.0: scanner-runner-runtime
+```
+
+Inspect available commands before granting access to local session sources:
+
+```console
+$ evozeus-runtime --help
+$ evozeus-runtime scan --help
+$ evozeus-runtime session-insights --help
+```
+
+## Runtime capabilities
+
+| Area | Responsibility |
+| --- | --- |
+| Scanner registry | Discovers provider-specific sources and normalizes session events |
+| Permission gate | Checks approved paths and capabilities before local reads or writes |
+| Factor runner | Executes explicitly selected Factor implementations |
+| Evidence ledger | Stores session/message identifiers, results, and evidence references |
+| Reports | Renders Markdown, JSON, HTML, project insights, and usage profiles |
+| Release verifier | Checks component metadata, checksum, attestation, and compatibility |
+| CoEvolve runtime | Installs and verifies sidecar contracts and local target attachments |
+
+The built-in P0 scanner supports Codex. Additional providers enter through adapters under `src/evozeus_runtime/scanners/providers/`.
+
+## Command surface
+
+```console
+$ evozeus-runtime status
+$ evozeus-runtime scan --provider codex --workspace /path/to/workspace
+$ evozeus-runtime run --session-id SESSION --factor FACTOR --pack-root PACK
+$ evozeus-runtime report --session-id SESSION --format markdown --format json
+$ evozeus-runtime session-insights --official-repo-root /path/to/session-signal
+$ evozeus-runtime usage-profile-report --format json --format html
+$ evozeus-runtime migrate-ledger --workspace /path/to/workspace
+$ evozeus-runtime graph-browser --workspace /path/to/workspace
+```
+
+Collaborative Evolution uses a separate command group from the same package:
+
+```console
+$ evozeus-coevolve contracts verify --pack /path/to/coevolve/contracts/v1
+$ evozeus-coevolve skill plan --target /path/to/skill --repo OWNER/REPO
+$ evozeus-coevolve skill list
+```
+
+## Component integrations
+
+| Component | Infra relationship |
+| --- | --- |
+| [EvoZeus](https://github.com/MetaInFLow/EvoZeus) | Owns the user CLI, approval flow, version channels, and pinned product manifest |
+| [EvoZeus-CoEvolve](https://github.com/MetaInFLow/EvoZeus-CoEvolve) | Supplies versioned attachment contracts and target Harness policy |
+| [EvoZeus-session-signal-skill](https://github.com/MetaInFLow/EvoZeus-session-signal-skill) | Supplies the Session Signal method, Factor implementations, and report assets |
+
+Generate a local AI usage profile from source checkouts:
+
+```console
+$ python3 -m pip install -e ../EvoZeus-session-signal-skill[nlp]
+$ evozeus-runtime session-insights \
+    --workspace "$HOME" \
+    --official-repo-root ../EvoZeus-session-signal-skill
+```
+
+## State and safety
+
+- Local-first: raw session content stays on the user's machine.
+- Upload, network, and external-command capabilities are disabled until explicitly enabled.
+- Scanning records identifiers and source metadata; Factors load content only when analysis runs.
+- Stable and UAT state roots are supplied by EvoZeus and remain isolated.
+- Official component assets require pinned metadata and verification before execution.
+
+Without an explicit state root, runtime state is written under `.evozeus/runtime/` in the selected workspace. See [SKILL.md](SKILL.md) before operating on real session sources.
+
+## Repository layout
 
 ```text
-Local session source
-  -> Scanner Adapter + Registry
-  -> SessionEnvelope
-  -> FactorPack Repository + Manifest Verifier
-  -> FactorRunner
-  -> Runtime Strategy
-  -> SQLite Ledger
-  -> Markdown / JSON / HTML Report
+src/evozeus_runtime/scanners/   # Provider adapters and registry
+src/evozeus_runtime/factors/    # Factor contracts and pack loading
+src/evozeus_runtime/runner/     # Serial Factor pipeline
+src/evozeus_runtime/ledger/     # Evidence repositories and migrations
+src/evozeus_runtime/reports/    # Markdown, JSON, and HTML renderers
+src/evozeus_runtime/policy/     # Permission gate
+src/evozeus_runtime/registry/   # Release metadata verification
+src/evozeus_runtime/coevolve/   # Sidecar contracts and attachments
+tests/                          # Runtime and integration tests
 ```
 
-Scanner 层按不同本地应用拆成 provider adapter。Codex、Claude Code、Cursor、Feishu 等本地 session 格式不应进入 runner、ledger 或 factor；每个 scanner 只负责 discover / load / normalize 自己的 provider，并统一输出 `SessionEnvelope`。P0 内置 `CodexScanner`，后续 provider 放在 `src/evozeus_runtime/scanners/providers/` 并注册到 default scanner registry。
+## Development
 
-Scanner 原则：
-
-- `scan` 阶段只发现并记录 `session_id` 和 `message_id`，不把 message content、tool output 或 preview 写入 SQLite。
-- `sessions` 必须保存 `project_key` 和 `project_label`，用于按项目列出 chat records。
-- SQLite 的 `session_events` 在 scan 后是 message id index，用于把后续 Factor evidence、tags、results 挂回对应 message。
-- `load` 阶段才从 provider 原始 session materialize `SessionEnvelope`，并且必须通过 event generator 渐进式读取。
-- Scanner adapter 必须声明将读取的 `source_dirs()`，permission gate 在读取前做检查。
-
-核心设计模式：
-
-| Area | Pattern |
-| --- | --- |
-| Scanner | Abstract Base Class + Adapter + Registry |
-| Factor | Abstract Base Class + Template Method |
-| Runner | Serial Pipeline |
-| Runtime | Strategy / Resolver |
-| Ledger | Repository Pattern |
-| Report | Renderer functions over ledger results |
-
-## Commands
-
-```bash
-PYTHONPATH=src python -m pytest -q
-PYTHONPATH=src python -m evozeus_runtime.cli.main status
+```console
+$ python3 -m pip install -e ".[dev]"
+$ PYTHONPATH=src python3 -m pytest -q
+$ git diff --check
 ```
 
-Installed console script:
+Changes that add scanning, upload, networking, or external commands must include an explicit permission design and regression tests. See [AGENTS.md](AGENTS.md).
 
-```bash
-evozeus-runtime status
-evozeus-runtime scan --provider codex --workspace /tmp/evozeus-workspace
-evozeus-runtime scan --provider codex --source tests/fixtures/codex_sessions --workspace /tmp/evozeus-workspace
-evozeus-runtime run --session-id session-minimal --factor default.tool_failure --pack-root tests/fixtures/factor_packs --workspace /tmp/evozeus-workspace
-evozeus-runtime report --session-id session-minimal --format markdown --format json --format html --workspace /tmp/evozeus-workspace
-evozeus-runtime session-insights --workspace /tmp/evozeus-workspace --official-repo-root /path/to/EvoZeus-session-signal-skill
-evozeus-runtime usage-profile-report --workspace /tmp/evozeus-workspace --format json --format html
-evozeus-runtime migrate-ledger --workspace /tmp/evozeus-workspace
-evozeus-runtime graph-browser --workspace /tmp/evozeus-workspace
-```
+## License
 
-Collaborative Evolution 的执行入口在同一 EvoZeus Runtime package 中，但使用独立产品命令：
-
-```bash
-evozeus-coevolve contracts verify --pack ../EvoZeus-CoEvolve/contracts/v1
-evozeus-coevolve contracts install \
-  --source ../EvoZeus-CoEvolve/contracts/v1 \
-  --evozeus-home "$HOME/.evozeus"
-evozeus-coevolve skill plan \
-  --target /absolute/path/to/existing-skill \
-  --repo OWNER/REPO \
-  --skill-name existing-skill
-evozeus-coevolve skill attach \
-  --target /absolute/path/to/existing-skill \
-  --repo OWNER/REPO \
-  --skill-name existing-skill
-evozeus-coevolve skill list
-evozeus-coevolve skill detach --repo OWNER/REPO
-```
-
-当前 Slice-01 只开放 `external-sidecar`：它读取目标目录并计算 tree hash，target-owned bytes 始终为零写入。Contract pack 安装到 `~/.evozeus/packs/coevolve/`，attachment registry 写入 `~/.evozeus/coevolve/targets/`。目标 repo 的 `.evozeus-wrapper/`、`.github/`、`SKILL.md`、scripts 和 references 不由本入口修改。`governed-sidecar` 和正式 evolution candidate PR 后续按 CoEvolve contract 单独开放。
-
-Repository scripts:
-
-```bash
-python scripts/run_scanner.py --provider codex --workspace /tmp/evozeus-workspace
-python scripts/run_scanner.py --provider codex --source tests/fixtures/codex_sessions --workspace /tmp/evozeus-workspace
-python scripts/run_runner.py --session-id session-minimal --factor default.tool_failure --pack-root tests/fixtures/factor_packs --workspace /tmp/evozeus-workspace
-python scripts/render_sqlite_html.py --workspace /tmp/evozeus-workspace
-python scripts/migrate_sqlite_to_graphqlite.py --workspace /tmp/evozeus-workspace
-python scripts/render_graphqlite_html.py --workspace /tmp/evozeus-workspace
-```
-
-不传 `--source` 时，`codex` provider 默认扫描 `~/.codex/sessions` 和 `~/.codex/archived_sessions`。显式传 `--source` 适合测试 fixture 或受控目录。
-不传 `--workspace` 时，ledger 和 report 默认写入当前工作目录下的 `.evozeus/`；需要放到别处时显式传 `--workspace /path/to/workspace`。
-由 EvoZeus Stable 或 UAT 启动时，`EVOZEUS_RUNTIME_STATE_ROOT` 会把 ledger、report、logs 和 CoEvolve attachment state 路由到各自渠道目录。该显式渠道路径优先于 workspace 默认目录，两个渠道不会共用运行状态。
-`session-insights` 必须通过 `--official-repo-root` 或 `EVOZEUS_OFFICIAL_REPO_ROOT` 提供官方 Factor repo；运行时不再猜测同级目录。
-`render_sqlite_html.py` 只读取该 workspace 下的 `.evozeus/runtime/index/results.sqlite3`，生成静态 HTML 可视化，不会重新扫描原始 session。
-`session-insights` 是一键 session 洞察入口：先扫描本地 Codex sessions，再复用本地已完成且未过期的 official factor 结果，只补跑缺失/过期 factor，最后生成 `.evozeus/runtime/reports/ai-usage-profile/index.html`、`.evozeus/runtime/reports/project-insights/project-analysis-zh.html` 和完整 ledger browser HTML。
-`usage-profile-report` 只读取已有 ledger，重新生成整合评测报告，不重新扫描 session。
-`migrate_sqlite_to_graphqlite.py` 按 `docs/design/graphqlite-sparse-evidence-ledger-design.md` 把 legacy SQLite ledger 迁到 `.evozeus/runtime/index/results.graph.sqlite3`，并把原始 `results.sqlite3` 备份为 `results.sqlite3.legacy`。Graph ledger 分支运行时 hard require `graphqlite`；未安装时会明确提示安装，不 silent fallback。
-`render_graphqlite_html.py` 只读取 GraphQLite graph ledger，生成 `.evozeus/runtime/reports/evozeus-graph.html`，用于查看 node / edge 分布、project、tag、factor、evidence 抽样和本地关系图。
-
-## Generate AI Usage Profile Report
-
-从干净 clone 运行：
-
-```bash
-cd /path/to/EvoZeus-infra
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -e .
-python3 -m pip install -e ../EvoZeus-session-signal-skill[nlp]
-evozeus-runtime session-insights \
-  --workspace "$HOME" \
-  --official-repo-root "../EvoZeus-session-signal-skill" \
-  --force \
-  --no-skip-fresh \
-  --project-min-sessions 1 \
-  --project-top-n 30
-```
-
-输出：
-
-- `.evozeus/runtime/index/results.sqlite3`
-- `.evozeus/runtime/reports/ai-usage-profile/index.html`
-- `.evozeus/runtime/reports/project-insights/project-analysis-zh.html`
-- 可选完整 ledger browser HTML
-
-本报告是本地生成、本地打开，HTML 文件较大不视为失败。
-
-## Directory Map
-
-| Path | Purpose |
-| --- | --- |
-| `src/evozeus_runtime/scanners/` | Provider scanner adapters and registry |
-| `src/evozeus_runtime/sessions/` | Session schema and source locators |
-| `src/evozeus_runtime/factors/` | Factor schema, manifests, pack loading |
-| `src/evozeus_runtime/runner/` | Factor runner and runtime strategies |
-| `src/evozeus_runtime/ledger/` | SQLite legacy ledger、Graph ledger repository 和迁移工具 |
-| `src/evozeus_runtime/reports/` | Markdown / JSON / HTML report renderers |
-| `src/evozeus_runtime/policy/` | Permission gate |
-| `src/evozeus_runtime/registry/` | Official release metadata verifier |
-| `src/evozeus_runtime/coevolve/` | Collaborative Evolution contract loading、local attachment registry 与后续 runtime execution |
-| `scripts/` | Direct scanner / runner helper scripts |
-| `tests/fixtures/` | Contract fixtures for scanner and Factor packs |
-| `docs/design/` | Active design docs |
-| `docs/implementation/` | Active implementation plans |
-| `docs/archive/` | Historical migration notes |
-
-## Trust Contract
-
-- Local-first。
-- Upload off by default。
-- Network off unless explicitly enabled。
-- External commands off unless explicitly enabled。
-- Factors are explicit-selection only。
-- Official Factor assets require release metadata, checksum, attestation, compatibility, and promoted review state before install / execution.
+This repository does not currently declare a standalone software license. Contact the maintainers before external redistribution or reuse.
